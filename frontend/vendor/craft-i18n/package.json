@@ -1,0 +1,14 @@
+{
+  "name": "@craft/i18n",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./react": { "types": "./react.d.ts", "default": "./react.js" }
+  },
+  "files": ["index.js", "index.d.ts", "react.js", "react.d.ts"],
+  "scripts": { "test": "node --test test.mjs" },
+  "peerDependencies": { "react": "^18 || ^19" },
+  "peerDependenciesMeta": { "react": { "optional": true } }
+}

@@ -23,6 +23,33 @@ use crate::handlers::support::{req_meta, set_cookie_header};
 use crate::state::AppState;
 use super::artcraft::{ArtcraftIntent, ArtcraftStart};
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageChange {
+  pub preferred_locale: serde_json::Value,
+}
+
+#[utoipa::path(post, path = "/v1/auth/craft/language", tag = "auth", request_body = LanguageChange,
+  security(("session_cookie" = [])), responses((status = 204, description = "Saved to Craft ID"),
+    (status = 400, description = "Unsupported language"), (status = 401, description = "Invalid session"),
+    (status = 403, description = "Invalid origin or session type")))]
+pub async fn craft_language(
+  State(state): State<AppState>, auth: crate::middleware::AuthContext, headers: HeaderMap,
+  Json(change): Json<LanguageChange>,
+) -> ApiResult<StatusCode> {
+  let client = client(&state)?;
+  client.require_origin(&headers)?;
+  if !auth.shared || auth.is_impersonation() {
+    return Err(ApiError::Forbidden("A personal Craft ID session is required.".into()));
+  }
+  let locale = &change.preferred_locale;
+  if !locale.is_null() && !matches!(locale.as_str(), Some("en" | "es")) {
+    return Err(ApiError::BadRequest("Unsupported language".into()));
+  }
+  client.set_language(required_cookie(&headers, SESSION_COOKIE)?, &auth.user.id, locale).await?;
+  Ok(StatusCode::NO_CONTENT)
+}
+
 const WORKSPACE_DESTINATION: &str = "/dashboard/organization";
 
 #[derive(Serialize, ToSchema)]

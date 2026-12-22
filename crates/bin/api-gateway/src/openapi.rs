@@ -37,6 +37,7 @@ use crate::middleware::cache_control::PublicSchema;
     auth::login_handler,
     auth::logout_handler,
     auth::me_handler,
+    auth::craft_language,
     auth::craft_available,
     auth::craft_start,
     auth::craft_callback,

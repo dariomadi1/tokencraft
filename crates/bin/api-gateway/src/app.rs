@@ -336,6 +336,7 @@ fn build_router_inner(
     .route("/v1/auth/signup", post(auth::signup_handler))
     .route("/v1/auth/login", post(auth::login_handler))
     .route("/v1/auth/logout", post(auth::logout_handler))
+    .route("/v1/auth/craft/language", post(auth::craft_language))
     .route("/v1/auth/me", get(auth::me_handler))
     .route(crate::auth::craft_identity::GITHUB_CALLBACK, get(auth::craft_github_callback))
     .route(crate::auth::craft_identity::GOOGLE_CALLBACK, get(auth::craft_google_callback))

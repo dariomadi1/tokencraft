@@ -34,6 +34,31 @@ async function mockWorkspace(page: Page, email_verified = true) {
   await page.route("**/v1/projects/*/credentials?*", route => route.fulfill({ json: { principals: [], keys: [] } }));
 }
 
+test("personal language follows Craft ID and a failed save preserves the current language", async ({ page }) => {
+  await mockWorkspace(page);
+  let preferred_locale: string | null = "es";
+  await page.route("**/v1/auth/me", route => route.fulfill({ json: {
+    user: { id: "fixture-user", email: "studio@example.test", display_name: "Studio Operator", email_verified: true },
+    session_id: "fixture-session", sso_providers: [], shared_language: true, preferred_locale,
+  } }));
+  await page.route("**/v1/auth/craft/language", route => {
+    const change = route.request().postDataJSON();
+    if (change.preferred_locale === null) return route.fulfill({ status: 503, json: {} });
+    preferred_locale = change.preferred_locale;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/dashboard/user/settings");
+  await page.getByRole("combobox", { name: "Idioma" }).click();
+  await page.getByRole("option", { name: "English" }).click();
+  await expect(page.getByText("Language saved.")).toBeVisible();
+  expect(preferred_locale).toBe("en");
+  await page.reload();
+  await page.getByRole("combobox", { name: "Language" }).click();
+  await page.getByRole("option", { name: "Use device language" }).click();
+  await expect(page.getByText("Could not save language. Try again.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Language" })).toHaveText("English");
+});
+
 test("project sections keep scope and an in-progress key form when switching sections", async ({ page }) => {
   await mockWorkspace(page);
   const link = workspace + "/projects?project_id=" + secondProject;

@@ -112,6 +112,7 @@ struct LocalAccount {
 struct SessionAccount {
   local_account_id: String,
   craft_user_id: Option<String>,
+  preferred_locale: Option<String>,
 }
 
 impl CraftIdentity {
@@ -470,14 +471,26 @@ impl CraftIdentity {
     Ok(result)
   }
 
-  pub(crate) async fn check(&self, session: &str) -> ApiResult<(UserId, Option<String>)> {
+  pub(crate) async fn check(&self, session: &str) -> ApiResult<(UserId, Option<String>, Option<String>)> {
     let result: SessionAccount = self
       .call("sessions/check", json!({ "session": session }))
       .await?;
     if result.craft_user_id.as_ref().is_some_and(|id| !id_core::is_crockford_id(id, "usr")) {
       return Err(unavailable());
     }
-    Ok((result.local_account_id.parse().map_err(|_| unavailable())?, result.craft_user_id))
+    Ok((result.local_account_id.parse().map_err(|_| unavailable())?, result.craft_user_id, result.preferred_locale))
+  }
+
+  pub(crate) async fn set_language(&self, session: &str, user: &UserId, language: &serde_json::Value) -> ApiResult<()> {
+    let receipt: serde_json::Value = self.call("account-settings/language", json!({
+      "session": session, "preferredLocale": language,
+    })).await?;
+    if receipt["localAccountId"].as_str() != Some(user.to_string().as_str())
+      || receipt.get("preferredLocale") != Some(language)
+    {
+      return Err(unavailable());
+    }
+    Ok(())
   }
 
   pub(crate) async fn revoke(&self, session: &str) -> ApiResult<()> {

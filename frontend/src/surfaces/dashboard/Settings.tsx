@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Image as ImageIcon, Laptop, Loader2, Palette, RefreshCw, ShieldCheck } from "lucide-react";
-import { Badge, Button, Card, Input, Label, Checkbox } from "@/components/ui";
+import { useBrowserLanguage } from "@craft/i18n/react";
+import { Badge, Button, Card, Input, Label, Checkbox, Select } from "@/components/ui";
 import { AvatarEditorModal } from "@/components/AvatarEditorModal";
 import { userInitials } from "@/components/UserAvatar";
 import { api, ApiError, type ApiLoginMethods, type ApiSession } from "@/lib/api";
@@ -25,7 +26,16 @@ type SettingsView = (typeof settingsTabs)[number]["id"];
 const securityPath = "/dashboard/user/settings?view=security";
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
+  const language = useBrowserLanguage(user?.preferred_locale, user?.shared_language ? async next => {
+    await api.setLanguage(next);
+    await refresh();
+  } : undefined, { es: {
+    "User settings": "Ajustes de usuario", "My activity": "Mi actividad", "Security": "Seguridad",
+    "Connected providers": "Proveedores conectados", "Display name": "Nombre visible",
+    "User settings sections": "Secciones de ajustes de usuario",
+  } });
+  const { t } = language;
   const { options } = useCraftSignInOptions();
   const { withScope } = useOrg();
   const { hash, pathname } = useLocation();
@@ -56,25 +66,33 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <WorkspaceHeader title="User settings" actions={
-        <Link to={withScope("/audit")} className="text-sm font-medium text-brand hover:underline">My activity</Link>
+      <WorkspaceHeader title={t("User settings")} actions={
+        <Link to={withScope("/audit")} className="text-sm font-medium text-brand hover:underline">{t("My activity")}</Link>
       } navigation={
-        <nav aria-label="User settings sections" className={sectionNavClass}>
+        <nav aria-label={t("User settings sections")} className={sectionNavClass}>
           {settingsTabs.map(({ id, label }) => <Link key={id} to={viewLink(id)} className={sectionLinkClass}
-            aria-current={view === id ? "page" : undefined}>{label}</Link>)}
+            aria-current={view === id ? "page" : undefined}>{t(label)}</Link>)}
         </nav>
       } />
       {(view === "profile" || visited.has("profile")) && (
-        <section id="settings-profile" aria-label="Profile" hidden={view !== "profile"} className="min-w-0 max-w-3xl space-y-3">
+        <section id="settings-profile" aria-label={t("Profile")} hidden={view !== "profile"} className="min-w-0 max-w-3xl space-y-3">
           <Card className="p-card">
-            <h2 className="font-display font-semibold">Display name</h2>
+            <h2 className="font-display font-semibold">{t("Display name")}</h2>
             <NameEditor />
+          </Card>
+          <Card className="p-card">
+            <div lang={language.language} className="grid gap-2">
+              <Label htmlFor="language">{t("Language")}</Label>
+              <Select id="language" options={language.options} value={language.value}
+                disabled={language.disabled} onValueChange={language.onValueChange} />
+              <p className="text-sm text-muted" role={language.error ? "alert" : "status"}>{language.message}</p>
+            </div>
           </Card>
           <AvatarCard />
         </section>
       )}
       {(view === "security" || visited.has("security")) && (
-        <section id="settings-security" aria-label="Security" hidden={view !== "security"} className="min-w-0 max-w-4xl space-y-3">
+        <section id="settings-security" aria-label={t("Security")} hidden={view !== "security"} className="min-w-0 max-w-4xl space-y-3">
           <div>
             <ChangeEmailCard />
             <EmailVerificationPrompt sectionRef={verification} />
@@ -93,7 +111,7 @@ export default function Settings() {
         </section>
       )}
       {(view === "providers" || visited.has("providers")) && (
-        <section aria-label="Connected providers" hidden={view !== "providers"} className="min-w-0 max-w-4xl">
+        <section aria-label={t("Connected providers")} hidden={view !== "providers"} className="min-w-0 max-w-4xl">
           <ConnectedProviders />
         </section>
       )}

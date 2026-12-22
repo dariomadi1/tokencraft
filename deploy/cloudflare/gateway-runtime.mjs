@@ -88,7 +88,7 @@ const craftAuthRoutes = new Set([
   "browser/options", "browser/start", "browser/finish",
   "account-links", "account-links/status",
   "provisioning/begin", "provisioning/cancel", "provisioning/complete",
-  "sessions/issue", "sessions/check", "sessions/revoke",
+  "account-settings/language", "sessions/issue", "sessions/check", "sessions/revoke",
 ]);
 
 export function forwardCraftAuth(env, request) {

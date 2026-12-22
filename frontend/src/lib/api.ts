@@ -202,6 +202,8 @@ export type ApiAvatar = {
 export type AvatarCrop = { x: number; y: number; size: number };
 
 export type ApiUser = {
+  shared_language?: boolean;
+  preferred_locale?: string | null;
   id: string;
   email: string;
   display_name: string | null;
@@ -226,7 +228,7 @@ export type ApiSession = {
 };
 
 type AuthResponse = { user: ApiUser; session_id: string };
-type MeResponse = { user: ApiUser; session_id: string; impersonation: boolean; sso_providers: string[] };
+type MeResponse = { shared_language?: boolean; preferred_locale?: string | null; user: ApiUser; session_id: string; impersonation: boolean; sso_providers: string[] };
 export type { MeResponse };
 
 /** One of the caller's organizations (memberships), for the org switcher. */
@@ -489,6 +491,8 @@ export const api = {
   craftSignInWithProvider: (provider: "google" | "github", organization?: string, returnTo?: string) => request<{ authorization_url: string }>(
     "POST", "/v1/auth/craft/start", { action: `connect_${provider}`, organization, return_to: returnTo },
   ),
+  setLanguage: (preferred_locale: string | null) =>
+    request<void>("POST", "/v1/auth/craft/language", { preferred_locale }),
   confirmCraftLink: () => request<void>("POST", "/v1/auth/craft/confirm", { confirmed: true }),
   provisionCraftProfile: (attempt: string) => request<{ redirect_to: string }>(
     "POST", "/v1/auth/craft/provision", { confirmed: true, attempt },

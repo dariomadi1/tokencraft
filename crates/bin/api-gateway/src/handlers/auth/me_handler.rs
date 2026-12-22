@@ -20,6 +20,8 @@ pub struct MeResponse {
   pub session_id: SessionId,
   /// True when this is a staff impersonation session (auth.md §6).
   pub impersonation: bool,
+  pub shared_language: bool,
+  pub preferred_locale: Option<String>,
   /// Connected SSO providers ("google", "github") — with `user.has_password`, the login-method
   /// factoids the settings profile shows.
   pub sso_providers: Vec<String>,
@@ -49,6 +51,8 @@ pub async fn me_handler(State(state): State<AppState>, auth: AuthContext) -> Api
     user,
     session_id: auth.session_id,
     impersonation,
+    shared_language: auth.shared && !impersonation,
+    preferred_locale: auth.preferred_locale,
     sso_providers,
   }))
 }
