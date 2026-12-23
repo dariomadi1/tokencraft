@@ -49,6 +49,10 @@ test("personal language follows Craft ID and a failed save preserves the current
   });
   await page.goto("/dashboard/user/settings");
   await page.getByRole("combobox", { name: "Idioma" }).click();
+  await page.getByRole("option", { name: "Português (Brasil)", exact: true }).click();
+  await expect(page.getByText("Idioma salvo.")).toBeVisible();
+  expect(preferred_locale).toBe("pt-BR");
+  await page.getByRole("combobox", { name: "Idioma" }).click();
   await page.getByRole("option", { name: "English" }).click();
   await expect(page.getByText("Language saved.")).toBeVisible();
   expect(preferred_locale).toBe("en");

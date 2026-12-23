@@ -43,7 +43,7 @@ pub async fn craft_language(
     return Err(ApiError::Forbidden("A personal Craft ID session is required.".into()));
   }
   let locale = &change.preferred_locale;
-  if !locale.is_null() && !matches!(locale.as_str(), Some("en" | "es")) {
+  if !locale.is_null() && !matches!(locale.as_str(), Some("en" | "es" | "fr" | "de" | "pt-BR")) {
     return Err(ApiError::BadRequest("Unsupported language".into()));
   }
   client.set_language(required_cookie(&headers, SESSION_COOKIE)?, &auth.user.id, locale).await?;

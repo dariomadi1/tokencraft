@@ -1,4 +1,4 @@
-export type Language = "en" | "es";
+export type Language = "en" | "es" | "fr" | "de" | "pt-BR";
 export type Preference = Language | null;
 export type Catalog = Readonly<Record<string, string>>;
 type Values = Record<string, string | number>;

@@ -30,11 +30,40 @@ export default function Settings() {
   const language = useBrowserLanguage(user?.preferred_locale, user?.shared_language ? async next => {
     await api.setLanguage(next);
     await refresh();
-  } : undefined, { es: {
-    "User settings": "Ajustes de usuario", "My activity": "Mi actividad", "Security": "Seguridad",
-    "Connected providers": "Proveedores conectados", "Display name": "Nombre visible",
-    "User settings sections": "Secciones de ajustes de usuario",
-  } });
+  } : undefined, {
+    "es": {
+      "User settings": "Ajustes de usuario",
+      "My activity": "Mi actividad",
+      "Security": "Seguridad",
+      "Connected providers": "Proveedores conectados",
+      "Display name": "Nombre visible",
+      "User settings sections": "Secciones de ajustes de usuario"
+    },
+    "de": {
+      "User settings": "Benutzereinstellungen",
+      "My activity": "Meine Aktivitäten",
+      "Security": "Sicherheit",
+      "Connected providers": "Verbundene Anbieter",
+      "Display name": "Anzeigename",
+      "User settings sections": "Bereiche der Benutzereinstellungen"
+    },
+    "fr": {
+      "User settings": "Paramètres utilisateur",
+      "My activity": "Mon activité",
+      "Security": "Sécurité",
+      "Connected providers": "Fournisseurs associés",
+      "Display name": "Nom affiché",
+      "User settings sections": "Rubriques des paramètres utilisateur"
+    },
+    "pt-BR": {
+      "User settings": "Configurações do usuário",
+      "My activity": "Minha atividade",
+      "Security": "Segurança",
+      "Connected providers": "Provedores conectados",
+      "Display name": "Nome de exibição",
+      "User settings sections": "Seções das configurações do usuário"
+    }
+  });
   const { t } = language;
   const { options } = useCraftSignInOptions();
   const { withScope } = useOrg();
