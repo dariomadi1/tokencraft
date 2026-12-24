@@ -3645,6 +3645,46 @@
         }
       }
     },
+    "/v1/auth/craft/language": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "operationId": "craft_language",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved to Craft ID"
+          },
+          "400": {
+            "description": "Unsupported language"
+          },
+          "401": {
+            "description": "Invalid session"
+          },
+          "403": {
+            "description": "Invalid origin or session type"
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          },
+          {
+            "craft_session_cookie": []
+          }
+        ]
+      }
+    },
     "/v1/auth/craft/provision": {
       "post": {
         "tags": [
@@ -34490,6 +34530,16 @@
           }
         }
       },
+      "LanguageChange": {
+        "type": "object",
+        "required": [
+          "preferred_locale"
+        ],
+        "properties": {
+          "preferred_locale": {}
+        },
+        "additionalProperties": false
+      },
       "LatencyBasis": {
         "type": "string",
         "enum": [
@@ -34891,6 +34941,7 @@
           "user",
           "session_id",
           "impersonation",
+          "shared_language",
           "sso_providers"
         ],
         "properties": {
@@ -34898,9 +34949,18 @@
             "type": "boolean",
             "description": "True when this is a staff impersonation session (auth.md §6)."
           },
+          "preferred_locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "session_id": {
             "type": "string",
             "example": "sess_01j9…"
+          },
+          "shared_language": {
+            "type": "boolean"
           },
           "sso_providers": {
             "type": "array",
