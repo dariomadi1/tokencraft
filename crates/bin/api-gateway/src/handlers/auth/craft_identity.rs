@@ -99,6 +99,7 @@ pub async fn craft_available(State(state): State<AppState>) -> ApiResult<Respons
 #[derive(Deserialize, ToSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CraftStart {
+  Resume {},
   SignIn {
     invitation: Option<String>,
     organization: Option<String>,
@@ -122,6 +123,7 @@ pub enum CraftStartRequest {
 impl CraftStart {
   fn return_to(&self) -> Option<&str> {
     match self {
+      Self::Resume {} => None,
       Self::SignIn { return_to, .. } | Self::Connect { return_to, .. } |
         Self::ConnectGithub { return_to, .. } | Self::ConnectGoogle { return_to, .. } => return_to.as_deref(),
     }
@@ -150,6 +152,25 @@ pub struct CraftAuthorization {
   pub authorization_url: String,
 }
 
+// A server-only destination. Caller-supplied return paths always start with '/'.
+// Store the choice on the single-use, browser-bound flow, never in the callback URL.
+const RESUME_FLOW: &str = "craft-resume";
+const GUEST_PATH: &str = "/?craft=checked";
+
+fn may_resume(headers: &HeaderMap, current: Option<&str>) -> bool {
+  let protected = [
+    crate::auth::cookie::COOKIE_NAME, SESSION_COOKIE, craft::SIGNED_OUT_COOKIE,
+    GITHUB_PROOF_COOKIE, GOOGLE_PROOF_COOKIE,
+  ];
+  headers.get_all(header::COOKIE).iter().all(|field| {
+    field.to_str().is_ok_and(|cookies| cookies.split(';').all(|pair| {
+      let name = pair.trim().split('=').next().unwrap_or_default();
+      // Exclude every pending shared flow (browser, provisioning and confirmation).
+      !protected.contains(&name) && (!name.starts_with("__Host-tokencraft-shared-") || Some(name) == current)
+    }))
+  })
+}
+
 #[utoipa::path(post, path = "/v1/auth/craft/start", tag = "auth", request_body = CraftStartRequest,
   responses((status = 200, body = CraftAuthorization), (status = 400, description = "Invalid invitation or return path"),
     (status = 401, description = "Invalid legacy proof"),
@@ -175,6 +196,17 @@ pub async fn craft_start(
     return Err(craft::unavailable());
   }
   let (proof, invitation_code, organization, action) = match input {
+    CraftStart::Resume {} => {
+      if !state.requires_craft_sign_in() || !may_resume(&headers, None) {
+        return Err(ApiError::Forbidden("Continue with the current sign-in choice.".into()));
+      }
+      let (authorization_url, cookie) = start_shared_flow(
+        &state, client, None, None, None, Some(RESUME_FLOW), BrowserAction::SignIn { fresh: false },
+      ).await?;
+      let mut response = private_response(Json(CraftAuthorization { authorization_url }).into_response());
+      set_cookie_header(&mut response, &cookie);
+      return Ok(response);
+    }
     CraftStart::ConnectGithub { organization, .. } =>
       return start_provider_proof(&state, client, LegacyProvider::Github, organization.as_deref(), return_to).await,
     CraftStart::ConnectGoogle { organization, .. } =>
@@ -239,7 +271,17 @@ async fn start_shared_flow(
   return_to: Option<&str>,
   action: BrowserAction,
 ) -> ApiResult<(String, String)> {
-  let flow = client.start(action, organization).await?;
+  let mut flow = client.start(action, organization).await?;
+  if return_to == Some(RESUME_FLOW) {
+    // The ordinary start has already verified the issuer, callback, state and PKCE.
+    let mut url = reqwest::Url::parse(&flow.authorization_url).map_err(|_| craft::unavailable())?;
+    if url.query_pairs().any(|(key, _)| matches!(key.as_ref(), "prompt" | "max_age")) {
+      return Err(craft::unavailable());
+    }
+    url.query_pairs_mut().append_pair("prompt", "none");
+    flow.authorization_url = url.to_string();
+    flow.lifetime = flow.lifetime.min(FLOW_SECONDS);
+  }
   queries::save_browser_flow(
     &state.pool,
     &client.handle_digest(&flow.state),
@@ -250,7 +292,7 @@ async fn start_shared_flow(
     flow.lifetime,
   )
   .await?;
-  Ok((flow.authorization_url, craft::cookie(&craft::browser_cookie_name(&flow.state), &flow.binding, flow.lifetime)))
+  Ok((flow.authorization_url, craft::cookie(&client.browser_cookie_name(&flow.state), &flow.binding, flow.lifetime)))
 }
 
 async fn start_provider_proof(
@@ -369,26 +411,56 @@ pub async fn craft_callback(
   headers: HeaderMap,
   Query(input): Query<CraftCallback>,
 ) -> Response {
-  let Ok((client, oauth_state, binding, flow)) = callback_flow(&state, &headers, &input).await else {
+  let Ok((client, oauth_state, binding, flow, cookie_name)) = callback_flow(&state, &headers, &input).await else {
     return redirect("/login?craft=failed");
   };
-  let mut response = match finish_callback(&state, client, &headers, input, &oauth_state, binding, flow).await {
-    Ok(response) => response,
-    Err(_) => redirect("/login?craft=failed"),
+  let resume = flow.return_to.as_deref() == Some(RESUME_FLOW);
+  let mut response = if resume && (!state.requires_craft_sign_in() || !may_resume(&headers, Some(&cookie_name))) {
+    redirect(GUEST_PATH)
+  } else {
+    match finish_callback(&state, client, &headers, input, &oauth_state, binding, flow).await {
+      Ok(response) => response,
+      Err(_) if resume => redirect(GUEST_PATH),
+      Err(_) => redirect("/login?craft=failed"),
+    }
   };
-  set_cookie_header(&mut response, &craft::cookie(&craft::browser_cookie_name(&oauth_state), "", 0));
+  set_cookie_header(&mut response, &craft::cookie(&cookie_name, "", 0));
   response
+}
+
+// During a rolling upgrade, a browser can still hold an old, unversioned
+// cookie for up to 15 minutes. Accept only one unambiguous legacy candidate.
+// The database must still match its binding to this exact single-use state.
+fn legacy_browser_cookie(headers: &HeaderMap) -> Option<String> {
+  let mut candidate = None;
+  for field in headers.get_all(header::COOKIE) {
+    for pair in field.to_str().ok()?.split(';') {
+      let Some((name, _)) = pair.trim().split_once('=') else { continue };
+      let Some(suffix) = name.strip_prefix("__Host-tokencraft-shared-browser-") else { continue };
+      if suffix.len() == 24 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if candidate.is_some() {
+          return None;
+        }
+        candidate = Some(name.to_owned());
+      }
+    }
+  }
+  candidate
 }
 
 async fn callback_flow<'a>(
   state: &'a AppState,
   headers: &'a HeaderMap,
   input: &CraftCallback,
-) -> ApiResult<(&'a CraftIdentity, String, &'a str, queries::BrowserFlow)> {
+) -> ApiResult<(&'a CraftIdentity, String, &'a str, queries::BrowserFlow, String)> {
   let client = client(state)?;
   let oauth_state = input.state.as_ref().filter(|value| craft::is_handle(value))
     .ok_or_else(craft::invalid_session)?;
-  let binding = required_cookie(headers, &craft::browser_cookie_name(oauth_state))?;
+  let mut cookie_name = client.browser_cookie_name(oauth_state);
+  if matches!(read_cookie(headers, &cookie_name), SessionCookie::Missing) {
+    cookie_name = legacy_browser_cookie(headers).ok_or_else(craft::invalid_session)?;
+  }
+  let binding = required_cookie(headers, &cookie_name)?;
   let flow = queries::consume_browser_flow(
     &state.pool,
     &client.handle_digest(oauth_state),
@@ -396,7 +468,7 @@ async fn callback_flow<'a>(
   )
   .await?
   .ok_or_else(craft::invalid_session)?;
-  Ok((client, oauth_state.clone(), binding, flow))
+  Ok((client, oauth_state.clone(), binding, flow, cookie_name))
 }
 
 async fn finish_callback(
@@ -410,6 +482,15 @@ async fn finish_callback(
 ) -> ApiResult<Response> {
   let code = input.code.as_deref()
     .filter(|value| !value.is_empty() && value.len() <= 2048 && input.error.is_none());
+  if flow.return_to.as_deref() == Some(RESUME_FLOW) {
+    let Some(code) = code else { return Ok(redirect(GUEST_PATH)) };
+    let result = client.finish(oauth_state, code, binding).await?;
+    if !result.linked {
+      return Ok(redirect(GUEST_PATH));
+    }
+    let (_, cookie) = finish_session(state, headers, client, &result.sign_in, None).await?;
+    return Ok(signed_in(state, redirect("/dashboard"), &cookie));
+  }
   let Some(code) = code else {
     let status = match input.error.as_deref() {
       Some("access_denied") => "cancelled",
